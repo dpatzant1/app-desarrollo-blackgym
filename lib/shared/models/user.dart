@@ -3,7 +3,7 @@ import 'package:json_annotation/json_annotation.dart';
 part 'user.g.dart';
 
 /// 👤 Modelo de Usuario
-/// 
+///
 /// Representa los datos del usuario autenticado en la aplicación.
 /// Incluye información personal y datos fitness opcionales.
 @JsonSerializable()
@@ -29,7 +29,16 @@ class User {
   /// Opcional - puede ser null si el usuario no lo ha registrado
   final double? altura;
 
-  /// Fecha de creación de la cuenta
+  /// Estado del usuario (activo/inactivo)
+  /// Opcional - por defecto true
+  final bool? activo;
+
+  /// Fecha de registro del usuario
+  /// Opcional - puede venir del backend
+  @JsonKey(name: 'fecha_registro')
+  final DateTime? fechaRegistro;
+
+  /// Fecha de creación de la cuenta (alias de fecha_registro)
   /// Opcional - puede venir del backend
   @JsonKey(name: 'created_at')
   final DateTime? createdAt;
@@ -41,6 +50,8 @@ class User {
     this.objetivo,
     this.peso,
     this.altura,
+    this.activo,
+    this.fechaRegistro,
     this.createdAt,
   });
 
@@ -58,6 +69,8 @@ class User {
     String? objetivo,
     double? peso,
     double? altura,
+    bool? activo,
+    DateTime? fechaRegistro,
     DateTime? createdAt,
   }) {
     return User(
@@ -67,6 +80,8 @@ class User {
       objetivo: objetivo ?? this.objetivo,
       peso: peso ?? this.peso,
       altura: altura ?? this.altura,
+      activo: activo ?? this.activo,
+      fechaRegistro: fechaRegistro ?? this.fechaRegistro,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -85,7 +100,7 @@ class User {
 
   @override
   String toString() {
-    return 'User(id: $id, nombre: $nombre, email: $email, objetivo: $objetivo, peso: $peso, altura: $altura)';
+    return 'User(id: $id, nombre: $nombre, email: $email, objetivo: $objetivo, peso: $peso, altura: $altura, activo: $activo)';
   }
 
   @override
@@ -99,6 +114,8 @@ class User {
         other.objetivo == objetivo &&
         other.peso == peso &&
         other.altura == altura &&
+        other.activo == activo &&
+        other.fechaRegistro == fechaRegistro &&
         other.createdAt == createdAt;
   }
 
@@ -110,6 +127,8 @@ class User {
         objetivo.hashCode ^
         peso.hashCode ^
         altura.hashCode ^
+        activo.hashCode ^
+        fechaRegistro.hashCode ^
         createdAt.hashCode;
   }
 }

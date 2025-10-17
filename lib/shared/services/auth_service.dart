@@ -9,7 +9,7 @@ import '../models/user.dart';
 import '../models/auth_response.dart';
 
 /// 🔐 Servicio de Autenticación
-/// 
+///
 /// Maneja todas las operaciones relacionadas con autenticación:
 /// - Registro de nuevos usuarios
 /// - Inicio de sesión
@@ -52,7 +52,9 @@ class AuthService {
         throw AppException(message: 'El email no es válido');
       }
       if (password.isEmpty || password.length < 6) {
-        throw AppException(message: 'La contraseña debe tener al menos 6 caracteres');
+        throw AppException(
+          message: 'La contraseña debe tener al menos 6 caracteres',
+        );
       }
 
       // Preparar datos del request
@@ -82,7 +84,9 @@ class AuthService {
       rethrow;
     } catch (e, stackTrace) {
       AppLogger.e('❌ AuthService: Error en registro', e, stackTrace);
-      throw AppException(message: 'Error al registrar usuario: ${e.toString()}');
+      throw AppException(
+        message: 'Error al registrar usuario: ${e.toString()}',
+      );
     }
   }
 
@@ -138,7 +142,7 @@ class AuthService {
   Future<User?> getCurrentUser() async {
     try {
       final userJson = await _localStorage.getString(_userKey);
-      
+
       if (userJson == null) {
         AppLogger.d('📭 AuthService: No hay usuario en sesión');
         return null;
@@ -149,7 +153,11 @@ class AuthService {
       AppLogger.d('👤 AuthService: Usuario recuperado: ${user.nombre}');
       return user;
     } catch (e, stackTrace) {
-      AppLogger.e('❌ AuthService: Error al obtener usuario actual', e, stackTrace);
+      AppLogger.e(
+        '❌ AuthService: Error al obtener usuario actual',
+        e,
+        stackTrace,
+      );
       return null;
     }
   }
@@ -158,7 +166,7 @@ class AuthService {
   Future<String?> getToken() async {
     try {
       final token = await _secureStorage.read(_tokenKey);
-      
+
       if (token == null) {
         AppLogger.d('📭 AuthService: No hay token almacenado');
         return null;
@@ -176,7 +184,7 @@ class AuthService {
   Future<bool> isLoggedIn() async {
     try {
       final isLoggedIn = await _localStorage.getBool(_isLoggedInKey) ?? false;
-      
+
       if (!isLoggedIn) {
         AppLogger.d('❌ AuthService: No hay sesión activa (flag)');
         return false;
@@ -205,15 +213,26 @@ class AuthService {
   }
 
   /// 💾 Guardar sesión
-  Future<void> saveSession({
-    required String token,
-    required User user,
-  }) async {
+  Future<void> saveSession({required String token, required User user}) async {
     try {
-      AppLogger.i('💾 AuthService: Guardando sesión para usuario: ${user.nombre}');
+      AppLogger.i(
+        '💾 AuthService: Guardando sesión para usuario: ${user.nombre}',
+      );
 
       await _secureStorage.write(_tokenKey, token);
       AppLogger.d('🔐 Token guardado en secure storage');
+
+      // Verificar que el token se guardó correctamente
+      final tokenGuardado = await _secureStorage.read(_tokenKey);
+      if (tokenGuardado == null || tokenGuardado.isEmpty) {
+        AppLogger.e('❌ ERROR CRÍTICO: Token NO se guardó en SecureStorage');
+        throw AppException(message: 'Error al guardar credenciales');
+      } else {
+        final preview = tokenGuardado.length > 30
+            ? '${tokenGuardado.substring(0, 30)}...'
+            : tokenGuardado;
+        AppLogger.i('✅ Token verificado: $preview');
+      }
 
       final userJson = jsonEncode(user.toJson());
       await _localStorage.saveString(_userKey, userJson);
@@ -278,7 +297,9 @@ class AuthService {
   // ========== MÉTODOS PRIVADOS ==========
 
   bool _isValidEmail(String email) {
-    final emailRegex = RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
+    final emailRegex = RegExp(
+      r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+    );
     return emailRegex.hasMatch(email);
   }
 
