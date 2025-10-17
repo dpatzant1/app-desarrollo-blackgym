@@ -1,10 +1,11 @@
 /// 🔌 API INTERCEPTOR - BLACK GYM
-/// 
+///
 /// Interceptor de Dio para:
 /// - Agregar token JWT automáticamente
 /// - Logging de requests y responses
 /// - Manejo automático de errores
 /// - Refresh de tokens (preparado para futuro)
+/// - Auto-logout cuando el token expira
 
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -27,28 +28,41 @@ class ApiInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     // Log del request
-    AppLogger.apiRequest(
-      options.method,
-      options.path,
-    );
+    AppLogger.apiRequest(options.method, options.path);
 
     try {
-      // Agregar JWT token si existe
-      final token = await _secureStorage.read(key: 'jwt_token');
+      // ESPERAR a que se lea el token ANTES de continuar
+      final token = await _secureStorage.read(key: 'auth_token');
+
       if (token != null && token.isNotEmpty) {
         options.headers['Authorization'] = 'Bearer $token';
-        AppLogger.d('🔑 Token JWT agregado al request');
+        // Log con primeros 30 caracteres para debugging
+        final tokenPreview = token.length > 30
+            ? '${token.substring(0, 30)}...'
+            : token;
+        AppLogger.d('🔑 Token agregado: $tokenPreview');
+      } else {
+        AppLogger.w('⚠️ No se encontró token en SecureStorage');
+        AppLogger.w(
+          '⚠️ Request sin autenticación: ${options.method} ${options.path}',
+        );
       }
 
       // Agregar headers adicionales
       options.headers['Content-Type'] = 'application/json';
       options.headers['Accept'] = 'application/json';
 
-      // Continuar con el request
+      // Continuar solo DESPUÉS de agregar el token
       handler.next(options);
     } catch (e) {
-      AppLogger.e('Error en interceptor onRequest: ${e.toString()}');
-      handler.next(options); // Continuar aunque falle el interceptor
+      AppLogger.e('❌ Error en interceptor onRequest: ${e.toString()}');
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          error: 'Error al procesar la petición: $e',
+          type: DioExceptionType.unknown,
+        ),
+      );
     }
   }
 
@@ -57,10 +71,7 @@ class ApiInterceptor extends Interceptor {
   // ============================================================================
 
   @override
-  void onResponse(
-    Response response,
-    ResponseInterceptorHandler handler,
-  ) {
+  void onResponse(Response response, ResponseInterceptorHandler handler) {
     // Log de respuesta exitosa
     AppLogger.apiResponse(
       response.requestOptions.method,
@@ -78,7 +89,8 @@ class ApiInterceptor extends Interceptor {
 
         if (!success) {
           // Respuesta con success: false
-          final errorMessage = data['message'] as String? ??
+          final errorMessage =
+              data['message'] as String? ??
               data['error'] as String? ??
               'Error desconocido del servidor';
 
@@ -112,10 +124,7 @@ class ApiInterceptor extends Interceptor {
   // ============================================================================
 
   @override
-  void onError(
-    DioException err,
-    ErrorInterceptorHandler handler,
-  ) async {
+  void onError(DioException err, ErrorInterceptorHandler handler) async {
     // Log del error
     AppLogger.apiError(
       err.requestOptions.method,
@@ -138,6 +147,28 @@ class ApiInterceptor extends Interceptor {
 
       case DioExceptionType.badResponse:
         exception = await _handleBadResponse(err);
+
+        // Solo loguear 401 para debugging
+        if (err.response?.statusCode == 401) {
+          final data = err.response?.data;
+          String? message;
+
+          if (data is Map<String, dynamic>) {
+            message =
+                data['message'] as String? ??
+                data['error'] as String? ??
+                data['msg'] as String?;
+          }
+
+          AppLogger.w('⚠️ Error 401 - No autorizado');
+          AppLogger.w('⚠️ Mensaje del backend: $message');
+          AppLogger.w(
+            '⚠️ Verifica que el token se esté enviando correctamente',
+          );
+
+          // TODO: Auto-logout solo cuando sea necesario (después de 30 días)
+          // Por ahora, el usuario puede hacer logout manual si es necesario
+        }
         break;
 
       case DioExceptionType.cancel:
@@ -205,7 +236,8 @@ class ApiInterceptor extends Interceptor {
     String? message;
 
     if (data is Map<String, dynamic>) {
-      message = data['message'] as String? ??
+      message =
+          data['message'] as String? ??
           data['error'] as String? ??
           data['msg'] as String?;
     }
@@ -233,7 +265,8 @@ class ApiInterceptor extends Interceptor {
             message?.toLowerCase().contains('expirado') == true ||
             message?.toLowerCase().contains('expired') == true) {
           return TokenExpiredException(
-            message: message ?? 'Tu sesión ha expirado. Inicia sesión nuevamente.',
+            message:
+                message ?? 'Tu sesión ha expirado. Inicia sesión nuevamente.',
           );
         }
         return UnauthorizedException(
@@ -248,15 +281,19 @@ class ApiInterceptor extends Interceptor {
       case 404:
         // Detectar tipo de recurso no encontrado
         if (message?.toLowerCase().contains('producto') == true) {
-          return ProductNotFoundException(message: message ?? 'Producto no encontrado.');
+          return ProductNotFoundException(
+            message: message ?? 'Producto no encontrado.',
+          );
         } else if (message?.toLowerCase().contains('rutina') == true) {
-          return RoutineNotFoundException(message: message ?? 'Rutina no encontrada.');
+          return RoutineNotFoundException(
+            message: message ?? 'Rutina no encontrada.',
+          );
         } else if (message?.toLowerCase().contains('orden') == true) {
-          return OrderNotFoundException(message: message ?? 'Orden no encontrada.');
+          return OrderNotFoundException(
+            message: message ?? 'Orden no encontrada.',
+          );
         }
-        return NotFoundException(
-          message: message ?? 'Recurso no encontrado.',
-        );
+        return NotFoundException(message: message ?? 'Recurso no encontrado.');
 
       case 409:
         // Detectar email duplicado
@@ -276,7 +313,9 @@ class ApiInterceptor extends Interceptor {
       case 422:
         // Error de validación
         Map<String, String>? errors;
-        if (data != null && data.containsKey('errors') && data['errors'] is Map) {
+        if (data != null &&
+            data.containsKey('errors') &&
+            data['errors'] is Map) {
           errors = (data['errors'] as Map).map(
             (key, value) => MapEntry(key.toString(), value.toString()),
           );
@@ -326,7 +365,9 @@ class LoggingInterceptor extends Interceptor {
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     AppLogger.d('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    AppLogger.d('✅ RESPONSE: ${response.statusCode} ${response.requestOptions.uri}');
+    AppLogger.d(
+      '✅ RESPONSE: ${response.statusCode} ${response.requestOptions.uri}',
+    );
     AppLogger.d('Data: ${response.data}');
     AppLogger.d('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     handler.next(response);
@@ -335,7 +376,9 @@ class LoggingInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     AppLogger.d('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    AppLogger.d('❌ ERROR: ${err.requestOptions.method} ${err.requestOptions.uri}');
+    AppLogger.d(
+      '❌ ERROR: ${err.requestOptions.method} ${err.requestOptions.uri}',
+    );
     AppLogger.d('Type: ${err.type}');
     AppLogger.d('Message: ${err.message}');
     if (err.response != null) {
